@@ -33,7 +33,8 @@ jobs:
           persist-credentials: false
 
       - name: Fetch the catalog history the tests use as fixtures
-        run: git fetch --quiet https://github.com/nutanix-cloud-native/nkp-partner-catalog.git main
+        # Into a branch, so the tests' local clones of this checkout get it too.
+        run: git fetch --quiet https://github.com/nutanix-cloud-native/nkp-partner-catalog.git main:refs/heads/catalog-main
 
       - name: Install PyYAML
         run: |
