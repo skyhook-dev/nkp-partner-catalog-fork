@@ -22,10 +22,15 @@ last_two=$(find "${catalog_dir}/${APP_PATH}" -mindepth 1 -maxdepth 1 -type d -ex
 
 expected_specs=$(grep -cE '^\s*It\(' "${catalog_dir}/apptests/suites/radar_test.go")
 
+# The harness's upgrade test deletes the cluster the install test left up, so
+# it needs SKIP_CLUSTER_TEARDOWN set (as the catalog's own CI runs it). The
+# last cluster is ours to delete.
+trap 'kind delete cluster --name kommanderapptest >/dev/null 2>&1 || true' EXIT
+
 echo "Running the catalog's Radar tests: install ${version}, upgrade ${base} -> ${version}"
 (
   cd "${catalog_dir}/apptests"
-  go test ./suites/ -v -timeout=40m -count=1 --ginkgo.v --ginkgo.no-color \
+  SKIP_CLUSTER_TEARDOWN=true go test ./suites/ -v -timeout=40m -count=1 --ginkgo.v --ginkgo.no-color \
     --ginkgo.label-filter="radar" -app-version="$version"
 ) >"$log" 2>&1 || {
   tail -60 "$log"
