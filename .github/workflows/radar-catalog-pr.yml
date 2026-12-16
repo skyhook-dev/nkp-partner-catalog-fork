@@ -1,0 +1,206 @@
+name: Radar catalog PR
+run-name: ${{ inputs.dry_run && '[DRY RUN] ' || '' }}Radar catalog PR for ${{ inputs.version || 'the next release' }}
+
+# Proposes each stable Radar release to the NKP partner catalog: copies the
+# newest Radar version in the catalog with only the version changed, tests it,
+# then opens a pull request from this fork.
+# What each step checks: .github/radar-catalog/README.md
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Radar version to add (X.Y.Z). Empty: the latest stable release."
+        required: false
+        type: string
+      dry_run:
+        description: "Test everything and upload a preview of the pull request, but don't push or open it"
+        type: boolean
+        default: false
+      draft:
+        description: "Open the pull request as a draft"
+        type: boolean
+        default: true
+
+concurrency:
+  group: radar-catalog-${{ github.event_name }}-${{ inputs.version || 'next' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CATALOG_REPO: nutanix-cloud-native/nkp-partner-catalog
+  SCRIPTS: ${{ github.workspace }}/bot/.github/radar-catalog
+  CATALOG_DIR: ${{ github.workspace }}/catalog
+  # Manual runs use the draft input; scheduled runs open drafts unless RADAR_CATALOG_DRAFT is "false".
+  DRAFT: ${{ github.event_name == 'workflow_dispatch' && (inputs.draft && 'true' || 'false') || (vars.RADAR_CATALOG_DRAFT == 'false' && 'false' || 'true') }}
+
+jobs:
+  validate:
+    name: Generate and test
+    # Scheduled runs start once the repository variable RADAR_CATALOG_SCHEDULE is "true".
+    if: >-
+      github.repository == 'skyhook-dev/nkp-partner-catalog-fork' &&
+      (github.event_name == 'workflow_dispatch' || vars.RADAR_CATALOG_SCHEDULE == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      proceed: ${{ steps.resolve.outputs.proceed }}
+      version: ${{ steps.resolve.outputs.version }}
+      base: ${{ steps.resolve.outputs.base }}
+      base_sha: ${{ steps.resolve.outputs.base_sha }}
+    env:
+      EVIDENCE: ${{ github.workspace }}/evidence
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Check out the workflow scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: bot
+          persist-credentials: false
+
+      - name: Check out the catalog
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.CATALOG_REPO }}
+          ref: main
+          path: catalog
+          persist-credentials: false
+
+      - name: Pick the version
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_VERSION: ${{ inputs.version }}
+          STRICT: ${{ github.event_name == 'workflow_dispatch' }}
+        run: '"${SCRIPTS}/resolve.sh"'
+
+      - name: Generate the version's folder
+        if: steps.resolve.outputs.proceed == 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+          BASE: ${{ steps.resolve.outputs.base }}
+        run: |
+          mkdir -p "$EVIDENCE"
+          "${SCRIPTS}/generate.sh" "$CATALOG_DIR" "$BASE" "$VERSION"
+
+      - name: Check the folder on NKP 2.18 and 2.19
+        if: steps.resolve.outputs.proceed == 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/venv"
+          "${RUNNER_TEMP}/venv/bin/pip" install --quiet PyYAML==6.0.3
+          "${RUNNER_TEMP}/venv/bin/python" "${SCRIPTS}/check_substitution.py" "${CATALOG_DIR}/applications/radar/${VERSION}"
+
+      - name: Run Nutanix's catalog validator
+        if: steps.resolve.outputs.proceed == 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: '"${SCRIPTS}/nkp-validate.sh" "$CATALOG_DIR" "$VERSION" "${EVIDENCE}/nkp-validate.txt"'
+
+      - name: Set up Go
+        if: steps.resolve.outputs.proceed == 'true'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: catalog/apptests/go.mod
+          cache-dependency-path: catalog/apptests/go.sum
+
+      - name: Install and upgrade on kind
+        if: steps.resolve.outputs.proceed == 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+          BASE: ${{ steps.resolve.outputs.base }}
+        run: '"${SCRIPTS}/apptest.sh" "$CATALOG_DIR" "$BASE" "$VERSION" "${EVIDENCE}/apptest"'
+
+      - name: Write the pull request description
+        if: steps.resolve.outputs.proceed == 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+          BASE: ${{ steps.resolve.outputs.base }}
+        run: |
+          "${SCRIPTS}/pr-body.sh" "$VERSION" "$BASE" "${EVIDENCE}/nkp-validate.txt" "$RUN_URL" "${EVIDENCE}/pr-body.md"
+
+      # The publish job sends exactly these requests, or nothing.
+      - name: Build the pull request preview
+        if: steps.resolve.outputs.proceed == 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+          BASE: ${{ steps.resolve.outputs.base }}
+          BASE_SHA: ${{ steps.resolve.outputs.base_sha }}
+          BODY_FILE: ${{ github.workspace }}/evidence/pr-body.md
+          DRY_RUN: "true"
+          PREVIEW_DIR: ${{ github.workspace }}/preview
+        run: |
+          "${SCRIPTS}/publish.sh"
+          {
+            cat "${PREVIEW_DIR}/README.md"
+            echo
+            echo "Download it from this run's artifacts: pull-request-preview-${VERSION}."
+            echo
+            echo "## Description"
+            echo
+            cat "$BODY_FILE"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the pull request preview
+        if: steps.resolve.outputs.proceed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pull-request-preview-${{ steps.resolve.outputs.version }}
+          path: preview/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the test output
+        if: always() && steps.resolve.outputs.proceed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence
+          path: evidence/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    name: Open the pull request
+    needs: validate
+    if: needs.validate.outputs.proceed == 'true' && !inputs.dry_run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: radar-catalog
+    steps:
+      - name: Check out the workflow scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: bot
+          persist-credentials: false
+
+      - name: Download the test output
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: evidence
+          path: evidence
+
+      - name: Download the pull request preview
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pull-request-preview-${{ needs.validate.outputs.version }}
+          path: preview
+
+      - name: Commit and open the pull request
+        env:
+          GH_TOKEN: ${{ secrets.RADAR_CATALOG_BOT_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          BASE: ${{ needs.validate.outputs.base }}
+          BASE_SHA: ${{ needs.validate.outputs.base_sha }}
+          BODY_FILE: ${{ github.workspace }}/evidence/pr-body.md
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PREVIEW_DIR: ${{ github.workspace }}/preview
+        run: '"${SCRIPTS}/publish.sh"'

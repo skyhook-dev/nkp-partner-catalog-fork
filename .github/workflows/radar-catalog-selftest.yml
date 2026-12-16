@@ -1,0 +1,52 @@
+name: Radar catalog PR self-test
+
+# Tests the scripts behind radar-catalog-pr.yml whenever they change.
+
+on:
+  push:
+    branches: [radar-catalog-bot]
+    paths:
+      - ".github/radar-catalog/**"
+      - ".github/workflows/radar-catalog-*.yml"
+  pull_request:
+    paths:
+      - ".github/radar-catalog/**"
+      - ".github/workflows/radar-catalog-*.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  selftest:
+    if: github.repository == 'skyhook-dev/nkp-partner-catalog-fork'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the catalog history the tests use as fixtures
+        run: git fetch --quiet https://github.com/nutanix-cloud-native/nkp-partner-catalog.git main
+
+      - name: Install PyYAML
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/venv"
+          "${RUNNER_TEMP}/venv/bin/pip" install --quiet PyYAML==6.0.3
+          echo "${RUNNER_TEMP}/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Lint
+        run: |
+          shellcheck -x .github/radar-catalog/*.sh .github/radar-catalog/tests/*.sh
+          python3 -m py_compile .github/radar-catalog/*.py
+
+      - name: Test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/radar-catalog/tests/selftest.sh "$GITHUB_WORKSPACE"
