@@ -22,7 +22,7 @@ on:
       draft:
         description: "Open the pull request as a draft"
         type: boolean
-        default: true
+        default: false
 
 concurrency:
   group: radar-catalog-${{ github.event_name }}-${{ inputs.version || 'next' }}
@@ -39,8 +39,8 @@ env:
   CATALOG_REPO: nutanix-cloud-native/nkp-partner-catalog
   SCRIPTS: ${{ github.workspace }}/bot/.github/radar-catalog
   CATALOG_DIR: ${{ github.workspace }}/catalog
-  # Manual runs use the draft input; scheduled runs open drafts unless RADAR_CATALOG_DRAFT is "false".
-  DRAFT: ${{ github.event_name == 'workflow_dispatch' && (inputs.draft && 'true' || 'false') || (vars.RADAR_CATALOG_DRAFT == 'false' && 'false' || 'true') }}
+  # Manual runs use the draft input; scheduled runs open drafts only when RADAR_CATALOG_DRAFT is "true".
+  DRAFT: ${{ github.event_name == 'workflow_dispatch' && (inputs.draft && 'true' || 'false') || (vars.RADAR_CATALOG_DRAFT == 'true' && 'true' || 'false') }}
 
 jobs:
   validate:

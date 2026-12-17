@@ -70,8 +70,8 @@ Radar Cloud enrollment are not exercised.
    approve each publish by hand.
 3. **Variables** (optional):
    - `RADAR_CATALOG_SCHEDULE=true` turns on the hourly run.
-   - `RADAR_CATALOG_DRAFT=false` makes scheduled runs open ready-for-review
-     pull requests. The default is draft.
+   - `RADAR_CATALOG_DRAFT=true` makes scheduled runs open draft pull
+     requests. By default they open ready for review.
 4. **Default branch.** These files live alone on the branch
    `radar-catalog-bot`, which is this fork's default branch: GitHub runs
    scheduled workflows and shows "Run workflow" only from the default branch.

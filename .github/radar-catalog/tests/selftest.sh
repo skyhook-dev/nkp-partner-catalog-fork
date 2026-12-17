@@ -142,11 +142,11 @@ assert sent == want, sorted(set(sent) ^ set(want))
 assert inp['branch'] == {'repositoryNameWithOwner': 'example-org/catalog-fork', 'branchName': 'radar-1.23.1'}
 assert inp['message']['headline'] == 'feat(catalog): add Radar 1.23.1'
 " "${tmp}/c1" "${tmp}/preview/requests/create-commit.json"
-expect_ok "the pull request request carries the description, as a draft" python3 -I -c "
+expect_ok "the pull request request carries the description, ready for review" python3 -I -c "
 import json, sys
 pr = json.load(open(sys.argv[1]))
 assert pr['body'] == open(sys.argv[2]).read()
-assert pr['head'] == 'example-org:radar-1.23.1' and pr['base'] == 'main' and pr['draft'] is True
+assert pr['head'] == 'example-org:radar-1.23.1' and pr['base'] == 'main' and pr['draft'] is False
 " "${tmp}/preview/requests/open-pull-request.json" "${tmp}/body.md"
 cp -R "${tmp}/preview" "${tmp}/preview-edited"
 sed -i.bak 's/add Radar 1.23.1/add Radar 9.9.9/' "${tmp}/preview-edited/requests/open-pull-request.json"

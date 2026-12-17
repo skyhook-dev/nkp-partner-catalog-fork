@@ -18,7 +18,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 source "${here}/lib.sh"
 
 : "${VERSION:?}" "${BASE:?}" "${BASE_SHA:?}" "${BODY_FILE:?}" "${RUN_URL:?}"
-DRAFT="${DRAFT:-true}"
+DRAFT="${DRAFT:-false}"
 DRY_RUN="${DRY_RUN:-false}"
 PREVIEW_DIR="${PREVIEW_DIR:-}"
 CATALOG_GIT_URL="${CATALOG_GIT_URL:-https://github.com/${CATALOG_REPO}.git}"
