@@ -16,11 +16,12 @@ propose any release that needs it by hand, and the workflow skips that version.
 - **Every hour**, once the repository variable `RADAR_CATALOG_SCHEDULE` is `true`.
   It picks the oldest stable Radar release that is newer than the catalog's
   newest and has no pull request yet (open, merged, or closed), from anyone.
-  One release per run. It waits while the chart isn't on GHCR yet, and fails
-  if the chart is still missing 6 hours after the release.
+  One release per run. It waits while the chart isn't on GHCR yet. If the chart
+  is still missing 6 hours after the release, it skips that release with a
+  warning on the run and moves on to the next one.
 - **By hand** (Actions > Radar catalog PR > Run workflow), for a given version,
   or the latest if left empty. A manual run may re-propose a version whose pull
-  request was closed.
+  request was closed. It fails if the version's chart is missing.
 
 It skips prereleases, drafts, and versions not newer than the catalog's newest.
 A new major version fails the run: add that one by hand.
