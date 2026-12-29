@@ -153,6 +153,51 @@ sed -i.bak 's/add Radar 1.23.1/add Radar 9.9.9/' "${tmp}/preview-edited/requests
 expect_fail "a real run refuses to send anything other than the preview" "differs from the preview" \
   "${pub_env[@]}" GH_TOKEN=unused PREVIEW_DIR="${tmp}/preview-edited" "${here}/publish.sh"
 
+echo "--- resolve.sh, releases without a chart"
+# Stand-ins for gh and curl. RELEASES holds "<version> <published_at> <GHCR status>" lines.
+mkdir -p "${tmp}/bin"
+cat >"${tmp}/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  "pr list"*) ;;
+  *"releases?per_page"*) awk '{print $1, $2}' <<<"$RELEASES" ;;
+  *releases/tags/v*)
+    version=$(sed -E 's|.*releases/tags/v([0-9.]+).*|\1|' <<<"$*")
+    awk -v v="$version" '$1 == v {printf "{\"draft\":false,\"prerelease\":false,\"published_at\":\"%s\"}\n", $2}' <<<"$RELEASES" ;;
+  *) echo "unexpected: gh $*" >&2; exit 1 ;;
+esac
+STUB
+cat >"${tmp}/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+url="${*: -1}"
+if [[ $url == *"/token?"* ]]; then echo '{"token":"t"}'; else
+  awk -v v="${url##*/}" '$1 == v {printf "%s", $3}' <<<"$RELEASES"
+fi
+STUB
+chmod +x "${tmp}/bin/gh" "${tmp}/bin/curl"
+old=2026-01-01T00:00:00Z
+now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+git -C "$repo" worktree add -q --detach "${tmp}/c8" "$AFTER_1_23_1"
+
+# expect_resolved NAME PATTERN RELEASES: a scheduled run succeeds and prints PATTERN.
+expect_resolved() {
+  if out=$(env -u GITHUB_OUTPUT PATH="${tmp}/bin:$PATH" CATALOG_DIR="${tmp}/c8" RELEASES="$3" "${here}/resolve.sh" 2>&1) &&
+    grep -qE "$2" <<<"$out"; then pass "$1"; else
+    fail "$1"
+    echo "$out" | tail -15
+  fi
+}
+broken="1.24.2 $old 404"
+expect_resolved "skips a release whose chart never came" "^version=1.25.0$" "$broken"$'\n'"1.25.0 $old 200"
+expect_resolved "says which release it skipped" "::warning::Skipped Radar 1.24.2" "$broken"$'\n'"1.25.0 $old 200"
+expect_resolved "stops quietly when only skipped releases are left" "^proceed=false$" "$broken"
+expect_resolved "waits for a new release's chart instead of moving on" "1.24.2 is not published yet" "1.24.2 $now 404"$'\n'"1.25.0 $now 200"
+expect_fail "a GHCR error doesn't skip a release" "Could not check GHCR for chart .*:1.24.2" \
+  env PATH="${tmp}/bin:$PATH" CATALOG_DIR="${tmp}/c8" RELEASES="1.24.2 $old 503"$'\n'"1.25.0 $old 200" "${here}/resolve.sh"
+expect_fail "a manual run fails when the chart is missing" "1.24.2 is still missing" \
+  env PATH="${tmp}/bin:$PATH" CATALOG_DIR="${tmp}/c8" RELEASES="$broken" REQUESTED_VERSION=1.24.2 STRICT=true "${here}/resolve.sh"
+git -C "$repo" worktree remove --force "${tmp}/c8"
+
 if [[ ${SKIP_NETWORK:-false} != "true" ]]; then
   echo "--- network: resolve.sh"
   # From the catalog as of 1.22.2: 1.23.1 was merged in #99, and no pull

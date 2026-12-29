@@ -48,6 +48,12 @@ proposed() {
   [[ $STRICT != "true" ]] && grep -q CLOSED <<<"$states"
 }
 
+# chart_overdue PUBLISHED_AT: too long since the release for its chart to still
+# be on the way.
+chart_overdue() {
+  (($(seconds_since "$1") > CHART_GRACE_SECONDS))
+}
+
 if [[ -n ${REQUESTED_VERSION:-} ]]; then
   version="${REQUESTED_VERSION#v}"
 elif [[ $STRICT == "true" ]]; then
@@ -56,17 +62,24 @@ elif [[ $STRICT == "true" ]]; then
 else
   # Each stable release newer than the catalog gets its pull request, oldest
   # first, one per run, so a release published between two runs isn't skipped.
+  # A release whose chart never got published is passed over, so it doesn't
+  # hold back the ones after it.
   releases=$(gh api --paginate "repos/${RADAR_REPO}/releases?per_page=100" \
-    --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | ltrimstr("v")') ||
+    --jq '.[] | select(.draft == false and .prerelease == false) | "\(.tag_name | ltrimstr("v")) \(.published_at)"') ||
     die "Could not list Radar releases"
   version=""
-  while IFS= read -r candidate; do
+  while read -r candidate published; do
     if ! is_semver "$candidate" || ! semver_gt "$candidate" "$base"; then continue; fi
     proposed "$candidate" && continue
+    chart=$(chart_state "$candidate") || die "Could not check GHCR for chart ${CHART_REF}:${candidate}"
+    if [[ $chart == "missing" ]] && chart_overdue "$published"; then
+      warn "Skipped Radar ${candidate}: its chart is still missing $(hours_since "$published")h after the release. Check the skyhook-io/helm-charts release run."
+      continue
+    fi
     version="$candidate"
     break
   done < <(sort -V <<<"$releases")
-  [[ -n $version ]] || stop "Every stable Radar release newer than ${base} is already proposed"
+  [[ -n $version ]] || stop "No Radar release newer than ${base} is left to propose"
 fi
 is_semver "$version" || die "Radar version '${version}' is not X.Y.Z"
 
@@ -86,11 +99,11 @@ if proposed "$version"; then
 fi
 
 # The chart reaches GHCR some minutes after the GitHub release.
-if ! chart_published "$version"; then
+chart=$(chart_state "$version") || die "Could not check GHCR for chart ${CHART_REF}:${version}"
+if [[ $chart == "missing" ]]; then
   published=$(jq -r .published_at <<<"$release")
-  age=$(($(date -u +%s) - $(date -u -d "$published" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$published" +%s)))
-  if ((age > CHART_GRACE_SECONDS)); then
-    die "Chart ${CHART_REF}:${version} is still missing $((age / 3600))h after the release. Check the skyhook-io/helm-charts release run."
+  if chart_overdue "$published"; then
+    die "Chart ${CHART_REF}:${version} is still missing $(hours_since "$published")h after the release. Check the skyhook-io/helm-charts release run."
   fi
   stop "Chart ${CHART_REF}:${version} is not published yet; the next run retries"
 fi

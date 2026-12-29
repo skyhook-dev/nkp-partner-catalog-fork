@@ -21,6 +21,10 @@ note() {
   echo "::notice::$*"
 }
 
+warn() {
+  echo "::warning::$*"
+}
+
 # is_semver VERSION: strict X.Y.Z, no prerelease or build suffix.
 is_semver() {
   [[ $1 =~ $SEMVER_RE ]]
@@ -54,13 +58,30 @@ set_output() {
   echo "$1=$2"
 }
 
-# chart_published VERSION: the Radar chart VERSION is on GHCR (anonymous read).
-chart_published() {
-  local token
+# chart_state VERSION: prints "published" or "missing" for the Radar chart on
+# GHCR (anonymous read). Fails when GHCR gives any other answer.
+chart_state() {
+  local token status
   token=$(curl -fsSL "https://ghcr.io/token?scope=repository:${CHART_IMAGE#ghcr.io/}:pull" | jq -r .token) || return 1
-  curl -fsSI -o /dev/null -H "Authorization: Bearer ${token}" \
+  status=$(curl -sSI -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${token}" \
     -H "Accept: application/vnd.oci.image.manifest.v1+json" \
-    "https://ghcr.io/v2/${CHART_IMAGE#ghcr.io/}/manifests/$1"
+    "https://ghcr.io/v2/${CHART_IMAGE#ghcr.io/}/manifests/$1") || return 1
+  case "$status" in
+    200) echo published ;;
+    404) echo missing ;;
+    *)
+      echo "GHCR answered ${status} for ${CHART_REF}:$1" >&2
+      return 1
+      ;;
+  esac
+}
+
+# seconds_since and hours_since TIMESTAMP (2026-01-31T12:00:00Z).
+seconds_since() {
+  echo $(($(date -u +%s) - $(date -u -d "$1" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s)))
+}
+hours_since() {
+  echo $(($(seconds_since "$1") / 3600))
 }
 
 # The commit title and body, shared by the gitlint check and the publisher.
