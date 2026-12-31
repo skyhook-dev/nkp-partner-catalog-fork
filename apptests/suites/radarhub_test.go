@@ -405,6 +405,8 @@ var _ = Describe("radar-hub Tests", Label("radar-hub"), func() {
 		It("should install successfully with default config", func() {
 			By("creating stand-ins for the parts of NKP that Radar Hub uses")
 			installRadarHubStandIns()
+			By("installing cloudnative-pg")
+			Expect(installingPrerequisites()).To(Succeed())
 
 			GinkgoWriter.Printf("Installing %s @ %s\n", radarHubAppName, *appVersion)
 			err := installRadarHub(filepath.Join("..", "..", "applications", radarHubAppName, *appVersion))
@@ -478,6 +480,8 @@ var _ = Describe("radar-hub Tests", Label("radar-hub"), func() {
 		It("should install the previous version successfully", func() {
 			By("creating stand-ins for the parts of NKP that Radar Hub uses")
 			installRadarHubStandIns()
+			By("installing cloudnative-pg")
+			Expect(installingPrerequisites()).To(Succeed())
 
 			err := installRadarHub(versionDirs[len(versionDirs)-2])
 			Expect(err).ToNot(HaveOccurred())

@@ -7,6 +7,8 @@ type: preferred-partner
 scope:
   - workspace
 allowMultipleInstances: false
+requiredDependencies:
+  - cloudnative-pg
 licensing:
   - Pro
   - Ultimate
@@ -47,7 +49,7 @@ overview: |
 
   ## Security
 
-  - **Runs on your management cluster**, with its own database.
+  - **Runs on your management cluster**, with its own database: a primary and two standbys, run by NKP's CloudNativePG.
   - **[Audit log](https://radarhq.io/docs/cloud/audit-log)** of sign-ins, access changes, pod terminal sessions and AI tool calls, exportable as JSON or CSV.
   - **Built on open source:** [Radar](https://github.com/skyhook-io/radar), Apache 2.0.
 
