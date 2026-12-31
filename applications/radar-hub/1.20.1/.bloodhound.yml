@@ -10,6 +10,8 @@ strict: true
 
 # The application creates a Dex Client for the Hub's sign-in. NKP's
 # dex-controller provides that CRD at runtime, not this app, so the schema
-# validator doesn't know the type. Skip it during static validation.
+# validator doesn't know the type. Skip it during static validation. The same
+# goes for the database's Cluster, whose CRD comes with cloudnative-pg.
 skip_types:
   - dex.mesosphere.io/v1alpha1/Client
+  - postgresql.cnpg.io/v1/Cluster

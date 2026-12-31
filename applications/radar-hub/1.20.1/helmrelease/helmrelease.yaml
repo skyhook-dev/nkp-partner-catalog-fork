@@ -6,7 +6,7 @@ metadata:
 spec:
   interval: 24h
   ref:
-    tag: 1.20.1-rc.1
+    tag: 1.20.1-rc.2
   url: oci://ghcr.io/skyhook-io/charts/radar-hub
   layerSelector:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
@@ -23,6 +23,8 @@ spec:
     namespace: ${releaseNamespace}
   # Fixed, so the generated Secret the Dex client reads is radar-hub-oidc-client.
   releaseName: radar-hub
+  # The first install waits for the database's three instances.
+  timeout: 10m
   install:
     remediation:
       retries: 30

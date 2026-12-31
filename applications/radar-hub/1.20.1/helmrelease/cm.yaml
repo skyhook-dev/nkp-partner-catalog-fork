@@ -11,11 +11,16 @@ data:
       publicURL: https://${ingressAddress}/radar-hub
       # Days of timeline history kept in the Hub's database.
       timelineRetentionDays: 30
-    # The Hub's own database. History uses up to 70% of the disk, then the
-    # oldest events go first.
+    # The Hub's own database, run by NKP's CloudNativePG: a primary and two
+    # standbys, each with its own 120Gi disk. History uses up to 70% of a disk,
+    # then the oldest events go first. Disabling the application keeps it.
     postgres:
       bundled:
-        persistence:
+        enabled: false
+      cnpg:
+        enabled: true
+        instances: 3
+        storage:
           size: 120Gi
         resources:
           requests:
